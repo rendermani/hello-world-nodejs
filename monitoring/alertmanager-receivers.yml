@@ -1,0 +1,214 @@
+# AlertManager Receiver Configuration for Hello World App
+# Managed by: hello-world team
+# Deployed by: Infrastructure automation
+#
+# This file defines how and where alerts are sent.
+# Secrets (bot tokens, API keys) are injected by infrastructure from Vault.
+#
+# Changes to this file trigger automatic deployment via CI/CD to infrastructure.
+
+metadata:
+  app: hello-world
+  team: documentation
+  contact: team@example.com
+  maintainer: team
+
+# Receiver definitions
+# Note: Secret values (bot_token, service_key, etc.) are templated by infrastructure
+# from Vault at deployment time. Use placeholder syntax: ${SECRET_NAME}
+receivers:
+  # Default receiver for non-critical alerts
+  - name: hello-world-default
+    email_configs:
+      - to: 'hello-world-team@example.com'
+        from: 'alertmanager@example.com'
+        smarthost: 'smtp.example.com:587'
+        auth_username: 'alerts@example.com'
+        auth_password_file: /vault/secrets/smtp_password
+        send_resolved: true
+        headers:
+          Subject: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }} - Hello World App'
+        html: |
+          <h2>{{ .GroupLabels.alertname }}</h2>
+          <p><strong>Status:</strong> {{ .Status }}</p>
+          <p><strong>Severity:</strong> {{ .GroupLabels.severity }}</p>
+          <p><strong>Summary:</strong> {{ .CommonAnnotations.summary }}</p>
+          <p><strong>Description:</strong> {{ .CommonAnnotations.description }}</p>
+          <hr>
+          {{ range .Alerts }}
+          <p>{{ .Annotations.summary }}</p>
+          {{ end }}
+
+    telegram_configs:
+      - api_url: https://api.telegram.org
+        bot_token_file: /vault/secrets/telegram_bot_token
+        chat_id_file: /vault/secrets/telegram_chat_id_default
+        parse_mode: 'HTML'
+        send_resolved: true
+        message: |
+          <b>{{ .Status | toUpper }}: {{ .GroupLabels.alertname }}</b>
+
+          <b>App:</b> Hello World App
+          <b>Severity:</b> {{ .GroupLabels.severity }}
+          <b>Component:</b> {{ .GroupLabels.component }}
+
+          <b>Summary:</b>
+          {{ .CommonAnnotations.summary }}
+
+          <b>Description:</b>
+          {{ .CommonAnnotations.description }}
+
+          {{ if .CommonAnnotations.runbook_url }}
+          <b>Runbook:</b> {{ .CommonAnnotations.runbook_url }}
+          {{ end }}
+
+          <b>Firing Alerts:</b> {{ .Alerts.Firing | len }}
+          <b>Resolved Alerts:</b> {{ .Alerts.Resolved | len }}
+
+  # Critical receiver for high-severity alerts
+  - name: hello-world-critical
+    email_configs:
+      - to: 'hello-world-oncall@example.com'
+        from: 'alerts-critical@example.com'
+        smarthost: 'smtp.example.com:587'
+        auth_username: 'alerts@example.com'
+        auth_password_file: /vault/secrets/smtp_password
+        send_resolved: true
+        headers:
+          Subject: '🚨 [CRITICAL] {{ .GroupLabels.alertname }} - Hello World App'
+          Priority: 'urgent'
+        html: |
+          <div style="background-color: #ff4444; padding: 20px; color: white;">
+            <h1>🚨 CRITICAL ALERT</h1>
+            <h2>{{ .GroupLabels.alertname }}</h2>
+          </div>
+          <p><strong>Status:</strong> {{ .Status }}</p>
+          <p><strong>Component:</strong> {{ .GroupLabels.component }}</p>
+          <p><strong>Summary:</strong> {{ .CommonAnnotations.summary }}</p>
+          <p><strong>Description:</strong> {{ .CommonAnnotations.description }}</p>
+          {{ if .CommonAnnotations.runbook_url }}
+          <p><strong>Runbook:</strong> <a href="{{ .CommonAnnotations.runbook_url }}">{{ .CommonAnnotations.runbook_url }}</a></p>
+          {{ end }}
+          <hr>
+          <h3>Affected Instances:</h3>
+          {{ range .Alerts }}
+          <p>{{ .Labels.instance }}: {{ .Annotations.summary }}</p>
+          {{ end }}
+
+    telegram_configs:
+      - api_url: https://api.telegram.org
+        bot_token_file: /vault/secrets/telegram_bot_token
+        chat_id_file: /vault/secrets/telegram_chat_id_critical
+        parse_mode: 'HTML'
+        send_resolved: true
+        message: |
+          🚨 <b>CRITICAL ALERT</b> 🚨
+
+          <b>{{ .GroupLabels.alertname }}</b>
+
+          <b>App:</b> Hello World App
+          <b>Component:</b> {{ .GroupLabels.component }}
+          <b>Status:</b> {{ .Status }}
+
+          <b>Summary:</b>
+          {{ .CommonAnnotations.summary }}
+
+          <b>Description:</b>
+          {{ .CommonAnnotations.description }}
+
+          {{ if .CommonAnnotations.runbook_url }}
+          📖 <b>Runbook:</b> {{ .CommonAnnotations.runbook_url }}
+          {{ end }}
+
+          ⚠️ <b>Action Required:</b> Immediate investigation needed
+          🔥 <b>Firing:</b> {{ .Alerts.Firing | len }} alert(s)
+
+    # Optional: PagerDuty integration for critical alerts
+    # Uncomment and configure if PagerDuty is needed
+    # pagerduty_configs:
+    #   - service_key_file: /vault/secrets/pagerduty_service_key
+    #     client: "Hello World AlertManager"
+    #     client_url: "https://alertmanager.example.com"
+    #     description: '{{ .CommonAnnotations.summary }}'
+    #     details:
+    #       severity: '{{ .GroupLabels.severity }}'
+    #       component: '{{ .GroupLabels.component }}'
+    #       description: '{{ .CommonAnnotations.description }}'
+    #       runbook: '{{ .CommonAnnotations.runbook_url }}'
+
+# Routing configuration
+# This defines which alerts go to which receivers
+routing:
+  # How to group alerts (reduces noise)
+  group_by: ['alertname', 'severity', 'component']
+
+  # How long to wait before sending initial notification
+  group_wait: 10s
+
+  # How long to wait before sending a batch of new alerts
+  group_interval: 5m
+
+  # How often to resend alerts if still firing
+  repeat_interval: 3h
+
+  # Default receiver for all alerts
+  receiver: hello-world-default
+
+  # Routing rules (evaluated in order)
+  routes:
+    # Critical alerts go to oncall team
+    - match:
+        severity: critical
+      receiver: hello-world-critical
+      # Send immediately, don't wait for grouping
+      group_wait: 0s
+      # Resend every 30 minutes if still firing
+      repeat_interval: 30m
+      continue: false  # Don't continue to other routes
+
+    # Database alerts always go to oncall (even if warning)
+    - match:
+        component: database
+      receiver: hello-world-critical
+      group_wait: 30s
+      repeat_interval: 1h
+      continue: false
+
+    # Warning alerts use default receiver
+    - match:
+        severity: warning
+      receiver: hello-world-default
+      repeat_interval: 6h
+      continue: false
+
+    # Info alerts (minimal noise)
+    - match:
+        severity: info
+      receiver: hello-world-default
+      repeat_interval: 24h
+      continue: false
+
+# Inhibition rules
+# These prevent sending alerts when related alerts are already firing
+# For example: Don't send "high error rate" if "service is down" is already firing
+inhibit_rules:
+  # If service is down, don't alert on errors or latency
+  - source_match:
+      alertname: 'ServiceDown'
+    target_match_re:
+      alertname: '(HighAPIErrorRate|SlowAPIResponse|HighMemoryUsage)'
+    equal: ['instance']
+
+  # If database is down, don't alert on connection issues
+  - source_match:
+      alertname: 'DatabaseDown'
+    target_match_re:
+      alertname: '(HighDatabaseConnections|SlowAPIResponse)'
+    equal: ['instance']
+
+  # If critical alert is firing, don't send warnings for the same issue
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'instance']

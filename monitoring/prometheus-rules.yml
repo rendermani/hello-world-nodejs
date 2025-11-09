@@ -1,0 +1,155 @@
+# Prometheus Alert Rules for Hello World App
+# Managed by: Application team
+# Deployed by: Infrastructure automation
+#
+# These rules define when alerts should fire based on metrics from the application.
+# Changes to this file trigger automatic deployment via CI/CD to infrastructure.
+#
+# IMPORTANT: Replace "hello-world" with your actual application name throughout this file.
+
+groups:
+  - name: hello-world-api-alerts
+    interval: 30s
+    rules:
+      # API Performance Alerts
+      - alert: HighAPIErrorRate
+        expr: |
+          rate(http_requests_total{app="hello-world",status=~"5.."}[5m]) > 0.05
+        for: 5m
+        labels:
+          app: hello-world
+          component: api
+          severity: warning
+        annotations:
+          summary: "High API error rate detected"
+          description: "API error rate is {{ $value | humanizePercentage }} for {{ $labels.instance }}"
+          runbook_url: "https://docs.example.com/runbooks/high-error-rate"
+
+      - alert: CriticalAPIErrorRate
+        expr: |
+          rate(http_requests_total{app="hello-world",status=~"5.."}[5m]) > 0.15
+        for: 2m
+        labels:
+          app: hello-world
+          component: api
+          severity: critical
+        annotations:
+          summary: "CRITICAL: Very high API error rate"
+          description: "API error rate is {{ $value | humanizePercentage }} - immediate action required"
+          runbook_url: "https://docs.example.com/runbooks/critical-error-rate"
+
+      - alert: SlowAPIResponse
+        expr: |
+          histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{app="hello-world"}[5m])) > 2
+        for: 10m
+        labels:
+          app: hello-world
+          component: api
+          severity: warning
+        annotations:
+          summary: "API response time degraded"
+          description: "95th percentile response time is {{ $value }}s (threshold: 2s)"
+
+  - name: hello-world-database-alerts
+    interval: 30s
+    rules:
+      # Database Health
+      - alert: DatabaseDown
+        expr: up{app="hello-world",job="hello-world-db"} == 0
+        for: 1m
+        labels:
+          app: hello-world
+          component: database
+          severity: critical
+        annotations:
+          summary: "Database is down"
+          description: "Database {{ $labels.instance }} has been down for more than 1 minute"
+          runbook_url: "https://docs.example.com/runbooks/database-down"
+
+      - alert: HighDatabaseConnections
+        expr: |
+          pg_stat_database_numbackends{app="hello-world"} > 80
+        for: 5m
+        labels:
+          app: hello-world
+          component: database
+          severity: warning
+        annotations:
+          summary: "High number of database connections"
+          description: "Database has {{ $value }} active connections (threshold: 80)"
+
+      - alert: DatabaseDiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/var/lib/postgresql"} / node_filesystem_size_bytes{mountpoint="/var/lib/postgresql"}) < 0.15
+        for: 5m
+        labels:
+          app: hello-world
+          component: database
+          severity: critical
+        annotations:
+          summary: "Database disk space critically low"
+          description: "Database disk space is below 15% ({{ $value | humanizePercentage }} remaining)"
+
+  - name: hello-world-infrastructure-alerts
+    interval: 1m
+    rules:
+      # Application Health
+      - alert: ServiceDown
+        expr: up{app="hello-world"} == 0
+        for: 2m
+        labels:
+          app: hello-world
+          component: application
+          severity: critical
+        annotations:
+          summary: "Application instance is down"
+          description: "Instance {{ $labels.instance }} has been down for more than 2 minutes"
+          runbook_url: "https://docs.example.com/runbooks/service-down"
+
+      - alert: HighMemoryUsage
+        expr: |
+          (node_memory_MemTotal_bytes{app="hello-world"} - node_memory_MemAvailable_bytes{app="hello-world"}) / node_memory_MemTotal_bytes{app="hello-world"} > 0.90
+        for: 5m
+        labels:
+          app: hello-world
+          component: infrastructure
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}"
+
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle",app="hello-world"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          app: hello-world
+          component: infrastructure
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}% on {{ $labels.instance }}"
+
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{app="hello-world",mountpoint="/"} / node_filesystem_size_bytes{app="hello-world",mountpoint="/"}) < 0.20
+        for: 10m
+        labels:
+          app: hello-world
+          component: infrastructure
+          severity: warning
+        annotations:
+          summary: "Disk space running low"
+          description: "Disk space is below 20% on {{ $labels.instance }} ({{ $value | humanizePercentage }} remaining)"
+
+      - alert: CertificateExpiringSoon
+        expr: |
+          (ssl_certificate_expiry_seconds{app="hello-world"} - time()) / 86400 < 14
+        for: 1h
+        labels:
+          app: hello-world
+          component: infrastructure
+          severity: warning
+        annotations:
+          summary: "SSL certificate expiring soon"
+          description: "SSL certificate for {{ $labels.domain }} expires in {{ $value }} days"
